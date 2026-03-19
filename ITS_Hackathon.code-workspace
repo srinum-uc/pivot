@@ -1,0 +1,64 @@
+{
+  "folders": [
+    {
+      "name": "UChicago Career Match",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "workbench.colorCustomizations": {
+      "activityBar.background": "#800000",
+      "activityBar.foreground": "#ffffff",
+      "activityBar.inactiveForeground": "#c8972a",
+      "titleBar.activeBackground": "#800000",
+      "titleBar.activeForeground": "#ffffff",
+      "titleBar.inactiveBackground": "#5a0000",
+      "statusBar.background": "#5a0000",
+      "statusBar.foreground": "#ffffff",
+      "tab.activeBorderTop": "#c8972a"
+    },
+    "workbench.colorTheme": "Default Dark+",
+    "editor.rulers": [100],
+    "editor.minimap.enabled": true,
+    "editor.minimap.showSlider": "always",
+    "breadcrumbs.enabled": true
+  },
+  "extensions": {
+    "recommendations": [
+      "ritwickdey.liveserver",
+      "esbenp.prettier-vscode",
+      "zignd.html-css-class-completion",
+      "ecmel.vscode-html-css",
+      "formulahendry.auto-rename-tag",
+      "naumovs.color-highlight",
+      "usernamehw.errorlens",
+      "eamodio.gitlens",
+      "gruntfuggly.todo-tree"
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Open in Chrome",
+        "type": "chrome",
+        "request": "launch",
+        "file": "${workspaceFolder}/index.html",
+        "webRoot": "${workspaceFolder}"
+      }
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Open with Live Server",
+        "type": "shell",
+        "command": "open",
+        "args": ["http://localhost:5500/index.html"],
+        "group": { "kind": "build", "isDefault": true },
+        "problemMatcher": []
+      }
+    ]
+  }
+}
