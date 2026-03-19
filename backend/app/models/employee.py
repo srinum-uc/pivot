@@ -20,3 +20,4 @@ class Employee(Base):
 
     interests = relationship("Interest", back_populates="employee")
     certifications = relationship("Certification", back_populates="employee")
+    match_results = relationship("MatchResult", back_populates="employee")

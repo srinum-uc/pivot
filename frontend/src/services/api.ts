@@ -13,6 +13,11 @@ export const createEmployee = (data: {
 export const getEmployee = (id: number) =>
   api.get(`/employees/${id}`).then((r) => r.data);
 
+export const updateEmployee = (
+  id: number,
+  data: { name?: string; email?: string; department?: string; current_role?: string }
+) => api.patch(`/employees/${id}`, data).then((r) => r.data);
+
 export const uploadResume = (employeeId: number, file: File) => {
   const form = new FormData();
   form.append("file", file);
@@ -56,3 +61,17 @@ export const getInterestedEmployees = (jobId: number) =>
 
 export const listJobsWithStats = () =>
   api.get("/hr/jobs").then((r) => r.data);
+
+export const getCandidateBreakdown = (jobId: number, employeeId: number) =>
+  api.get(`/hr/jobs/${jobId}/candidates/${employeeId}/breakdown`).then((r) => r.data);
+
+// --- Notifications ---
+export const getNotifications = (recipientId: number, type: "employee" | "hr" = "employee") =>
+  api.get(`/notifications/${recipientId}?type=${type}`).then((r) => r.data);
+
+export const markNotificationRead = (notificationId: number) =>
+  api.patch(`/notifications/${notificationId}/read`).then((r) => r.data);
+
+// --- Outreach ---
+export const sendOutreach = (jobId: number, employeeId: number, message: string) =>
+  api.post(`/hr/jobs/${jobId}/outreach/${employeeId}`, { message }).then((r) => r.data);

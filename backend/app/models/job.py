@@ -24,3 +24,4 @@ class Job(Base):
     posted_at = Column(DateTime, default=datetime.utcnow)
 
     interests = relationship("Interest", back_populates="job")
+    match_results = relationship("MatchResult", back_populates="job")

@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { matchJobsForEmployee, expressInterest, getSkillGap } from "../../services/api";
 
-const EMPLOYEE_ID = 1;
-
 interface JobMatch {
   job: {
     id: number;
@@ -22,27 +20,33 @@ const matchTypeBadge: Record<string, string> = {
   vertical: "bg-purple-100 text-purple-800",
 };
 
-export default function EmployeeDashboard() {
+export default function EmployeeDashboard({ employeeId }: { employeeId: number }) {
   const [matches, setMatches] = useState<JobMatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedGap, setSelectedGap] = useState<Record<string, unknown> | null>(null);
   const [gapJobId, setGapJobId] = useState<number | null>(null);
+  const [gapLoading, setGapLoading] = useState(false);
 
   useEffect(() => {
-    matchJobsForEmployee(EMPLOYEE_ID)
+    matchJobsForEmployee(employeeId)
       .then(setMatches)
       .finally(() => setLoading(false));
-  }, []);
+  }, [employeeId]);
 
   const handleInterest = async (jobId: number) => {
-    await expressInterest(EMPLOYEE_ID, jobId);
+    await expressInterest(employeeId, jobId);
     alert("Interest recorded!");
   };
 
   const handleGap = async (jobId: number) => {
     setGapJobId(jobId);
-    const gap = await getSkillGap(EMPLOYEE_ID, jobId);
-    setSelectedGap(gap);
+    setGapLoading(true);
+    try {
+      const gap = await getSkillGap(employeeId, jobId);
+      setSelectedGap(gap);
+    } finally {
+      setGapLoading(false);
+    }
   };
 
   if (loading) return <p className="text-gray-500">Finding your matches...</p>;
@@ -78,10 +82,11 @@ export default function EmployeeDashboard() {
             <div className="mt-3 flex gap-3">
               <button
                 onClick={() => handleGap(job.id)}
+                disabled={gapLoading && gapJobId === job.id}
                 className="text-sm px-3 py-1.5 border border-maroon-600 text-maroon-600
-                           rounded hover:bg-maroon-600 hover:text-white transition-colors"
+                           rounded hover:bg-maroon-600 hover:text-white transition-colors disabled:opacity-50"
               >
-                View Skill Gap
+                {gapLoading && gapJobId === job.id ? "Analyzing..." : "View Skill Gap"}
               </button>
               <button
                 onClick={() => handleInterest(job.id)}
@@ -98,34 +103,46 @@ export default function EmployeeDashboard() {
       {selectedGap && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-lg shadow-xl p-6 max-w-lg w-full max-h-[80vh] overflow-y-auto">
-            <h2 className="font-bold text-lg mb-4">Skill Gap Analysis</h2>
-            <div className="space-y-3 text-sm">
+            <h2 className="font-bold text-lg mb-1">Skill Gap Analysis</h2>
+            {selectedGap.summary && (
+              <p className="text-sm text-gray-500 mb-4 italic">{selectedGap.summary as string}</p>
+            )}
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-sm font-medium text-gray-700">Readiness score:</span>
+              <span className="text-lg font-bold text-maroon-600">{selectedGap.readiness_score as number}/100</span>
+            </div>
+            <div className="space-y-4 text-sm mt-4">
               <div>
-                <p className="font-medium text-green-700">You already have:</p>
-                <ul className="list-disc list-inside text-gray-600">
-                  {(selectedGap.matched_skills as string[])?.map((s) => <li key={s}>{s}</li>)}
+                <p className="font-medium text-green-700 mb-1">You already have:</p>
+                <ul className="list-disc list-inside text-gray-600 space-y-0.5">
+                  {(selectedGap.matched_skills as string[])?.map((s, i) => <li key={i}>{s}</li>)}
                 </ul>
               </div>
               <div>
-                <p className="font-medium text-red-700">Gaps to close:</p>
-                <ul className="list-disc list-inside text-gray-600">
-                  {(selectedGap.missing_skills as string[])?.map((s) => <li key={s}>{s}</li>)}
+                <p className="font-medium text-red-700 mb-1">Gaps to close:</p>
+                <ul className="list-disc list-inside text-gray-600 space-y-0.5">
+                  {(selectedGap.missing_skills as string[])?.map((s, i) => <li key={i}>{s}</li>)}
                 </ul>
               </div>
               <div>
-                <p className="font-medium text-blue-700">Learning path:</p>
-                <ol className="list-decimal list-inside text-gray-600">
-                  {(selectedGap.learning_path as string[])?.map((s) => <li key={s}>{s}</li>)}
+                <p className="font-medium text-blue-700 mb-1">Learning path:</p>
+                <ol className="space-y-2 text-gray-600">
+                  {(selectedGap.learning_path as Array<string | { step?: number; action?: string; resource?: string }>)?.map((item, i) => {
+                    const text = typeof item === "string" ? item : item.action ?? "";
+                    const resource = typeof item === "object" ? item.resource : undefined;
+                    return (
+                      <li key={i} className="flex gap-2">
+                        <span className="font-medium text-blue-600 shrink-0">{i + 1}.</span>
+                        <span>{text}{resource && <span className="text-gray-400"> — {resource}</span>}</span>
+                      </li>
+                    );
+                  })}
                 </ol>
               </div>
-              <p className="text-gray-700">
-                <span className="font-medium">Readiness score: </span>
-                {selectedGap.readiness_score as number}/100
-              </p>
             </div>
             <button
               onClick={() => setSelectedGap(null)}
-              className="mt-4 w-full py-2 bg-gray-100 rounded hover:bg-gray-200"
+              className="mt-5 w-full py-2 bg-gray-100 rounded hover:bg-gray-200"
             >
               Close
             </button>

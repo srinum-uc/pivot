@@ -5,9 +5,11 @@ from app.core.database import get_db
 from app.models.employee import Employee
 from app.models.job import Job
 from app.models.interest import Interest
+from app.models.match_result import MatchResult
 from app.schemas.job import JobMatch, JobOut
 from app.agent.gap_analyzer import analyze_gap
 from app.agent.career_path import suggest_career_path
+from app.agent.matcher import to_pgvector
 
 router = APIRouter()
 
@@ -21,6 +23,34 @@ async def match_jobs_for_employee(
     if not emp or emp.resume_embedding is None:
         raise HTTPException(status_code=404, detail="Employee or resume not found")
 
+    # Check LLM re-ranked cache first
+    cached = await db.execute(
+        select(MatchResult, Job)
+        .join(Job, Job.id == MatchResult.job_id)
+        .where(MatchResult.employee_id == employee_id)
+        .order_by(MatchResult.llm_score.desc())
+        .limit(limit)
+    )
+    cached_rows = cached.all()
+
+    if cached_rows:
+        matches = []
+        for mr, job in cached_rows:
+            score = (mr.llm_score or 0) / 100.0
+            match_type = "direct" if score > 0.85 else "lateral" if score > 0.70 else "vertical"
+            job_out = JobOut(
+                id=job.id,
+                title=job.title,
+                department=job.department,
+                description=job.description,
+                status=job.status,
+                workday_id=job.workday_id,
+                posted_at=job.posted_at,
+            )
+            matches.append(JobMatch(job=job_out, similarity_score=round(score, 3), match_type=match_type))
+        return matches
+
+    # Fallback: vector pre-filter (top 30 for agent to re-rank later)
     rows = await db.execute(
         text("""
             SELECT id, title, department, description, status, workday_id, posted_at,
@@ -28,9 +58,9 @@ async def match_jobs_for_employee(
             FROM jobs
             WHERE status = 'open' AND description_embedding IS NOT NULL
             ORDER BY description_embedding <=> CAST(:embedding AS vector)
-            LIMIT :limit
+            LIMIT 30
         """),
-        {"embedding": str(emp.resume_embedding), "limit": limit},
+        {"embedding": to_pgvector(emp.resume_embedding)},
     )
 
     matches = []
@@ -48,13 +78,31 @@ async def match_jobs_for_employee(
         match_type = "direct" if score > 0.85 else "lateral" if score > 0.70 else "vertical"
         matches.append(JobMatch(job=job_out, similarity_score=round(score, 3), match_type=match_type))
 
-    return matches
+    return matches[:limit]
 
 
 @router.get("/{employee_id}/gap/{job_id}")
 async def get_skill_gap(
     employee_id: int, job_id: int, db: AsyncSession = Depends(get_db)
 ):
+    # Check persisted gap data in MatchResult first
+    mr_result = await db.execute(
+        select(MatchResult).where(
+            MatchResult.employee_id == employee_id,
+            MatchResult.job_id == job_id,
+        )
+    )
+    mr = mr_result.scalar_one_or_none()
+    if mr and mr.matched_skills:
+        return {
+            "matched_skills": mr.matched_skills,
+            "missing_skills": mr.missing_skills,
+            "learning_path": mr.next_steps,
+            "readiness_score": int(mr.llm_score) if mr.llm_score else None,
+            "summary": mr.reasoning,
+        }
+
+    # Fallback: call Claude on-demand
     emp_result = await db.execute(select(Employee).where(Employee.id == employee_id))
     emp = emp_result.scalar_one_or_none()
     job_result = await db.execute(select(Job).where(Job.id == job_id))

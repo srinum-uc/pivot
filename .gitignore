@@ -21,6 +21,10 @@ frontend/dist/
 *.db
 pgdata/
 
+# Local file folders (uploaded resumes and job PDFs)
+jobs/
+resumes/
+
 # OS
 .DS_Store
 Thumbs.db

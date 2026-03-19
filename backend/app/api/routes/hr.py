@@ -5,6 +5,8 @@ from app.core.database import get_db
 from app.models.job import Job
 from app.models.employee import Employee
 from app.models.interest import Interest
+from app.services.notification_service import notify_employee
+from app.agent.matcher import to_pgvector
 
 router = APIRouter()
 
@@ -13,7 +15,9 @@ router = APIRouter()
 async def get_candidates_for_job(
     job_id: int, limit: int = 10, db: AsyncSession = Depends(get_db)
 ):
-    """Top internal candidates ranked by semantic fit to this job."""
+    """Top internal candidates ranked by Claude LLM score, falling back to vector similarity."""
+    from app.models.match_result import MatchResult
+
     job_result = await db.execute(select(Job).where(Job.id == job_id))
     job = job_result.scalar_one_or_none()
     if not job:
@@ -21,6 +25,32 @@ async def get_candidates_for_job(
     if job.description_embedding is None:
         return []
 
+    # Use Claude re-ranked scores if available
+    cached = await db.execute(
+        select(MatchResult, Employee)
+        .join(Employee, Employee.id == MatchResult.employee_id)
+        .where(MatchResult.job_id == job_id)
+        .order_by(MatchResult.llm_score.desc())
+        .limit(limit)
+    )
+    cached_rows = cached.all()
+
+    if cached_rows:
+        return [
+            {
+                "employee": {
+                    "id": emp.id,
+                    "name": emp.name,
+                    "email": emp.email,
+                    "department": emp.department,
+                    "current_role": emp.current_role,
+                },
+                "fit_score": round((mr.llm_score or 0) / 100.0, 3),
+            }
+            for mr, emp in cached_rows
+        ]
+
+    # Fallback: pgvector cosine similarity
     rows = await db.execute(
         text("""
             SELECT id, name, email, department, current_role,
@@ -30,7 +60,7 @@ async def get_candidates_for_job(
             ORDER BY resume_embedding <=> CAST(:embedding AS vector)
             LIMIT :limit
         """),
-        {"embedding": str(job.description_embedding), "limit": limit},
+        {"embedding": to_pgvector(job.description_embedding), "limit": limit},
     )
 
     return [
@@ -46,6 +76,26 @@ async def get_candidates_for_job(
         }
         for r in rows.fetchall()
     ]
+
+
+@router.get("/jobs/{job_id}/candidates/{employee_id}/breakdown")
+async def get_candidate_breakdown(
+    job_id: int, employee_id: int, db: AsyncSession = Depends(get_db)
+):
+    """AI-generated detailed match breakdown for a specific candidate and job."""
+    from app.agent.candidate_breakdown import analyze_candidate_breakdown
+
+    job_result = await db.execute(select(Job).where(Job.id == job_id))
+    job = job_result.scalar_one_or_none()
+    emp_result = await db.execute(select(Employee).where(Employee.id == employee_id))
+    emp = emp_result.scalar_one_or_none()
+
+    if not job or not emp:
+        raise HTTPException(status_code=404, detail="Job or employee not found")
+    if not emp.resume_text:
+        raise HTTPException(status_code=400, detail="Employee has no resume uploaded")
+
+    return await analyze_candidate_breakdown(emp.resume_text, job.description)
 
 
 @router.get("/jobs/{job_id}/interested")
@@ -92,3 +142,40 @@ async def list_all_jobs_with_stats(db: AsyncSession = Depends(get_db)):
         }
         for r in rows.fetchall()
     ]
+
+
+from pydantic import BaseModel as PydanticBase
+
+
+class OutreachRequest(PydanticBase):
+    message: str
+
+
+@router.post("/jobs/{job_id}/outreach/{employee_id}")
+async def send_outreach(
+    job_id: int,
+    employee_id: int,
+    body: OutreachRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """HR sends an outreach message to a candidate. Persists outreach and notifies the employee."""
+    from app.models.outreach import Outreach
+    from app.services.notification_service import notify_employee
+
+    outreach = Outreach(employee_id=employee_id, job_id=job_id, message=body.message)
+    db.add(outreach)
+    await db.commit()
+
+    # Notify the employee via the notification system
+    job_result = await db.execute(select(Job).where(Job.id == job_id))
+    job = job_result.scalar_one_or_none()
+    job_title = job.title if job else "a role"
+
+    await notify_employee(
+        db,
+        employee_id=employee_id,
+        job_id=job_id,
+        message=f"HR reached out about: {job_title} — \"{body.message[:80]}\"",
+    )
+
+    return {"message": "Outreach sent"}

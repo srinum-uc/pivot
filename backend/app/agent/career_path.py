@@ -28,7 +28,7 @@ Each path should have:
 async def suggest_career_path(current_role: str, resume_text: str) -> dict:
     message = client.messages.create(
         model=settings.bedrock_model_id,
-        max_tokens=1024,
+        max_tokens=4096,
         system=SYSTEM_PROMPT,
         messages=[
             {
@@ -37,7 +37,13 @@ async def suggest_career_path(current_role: str, resume_text: str) -> dict:
             }
         ],
     )
+    raw = message.content[0].text.strip()
+    if raw.startswith("```"):
+        raw = raw.split("```", 2)[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
+        raw = raw.strip()
     try:
-        return json.loads(message.content[0].text)
+        return json.loads(raw)
     except json.JSONDecodeError:
-        return {"raw": message.content[0].text}
+        return {"raw": raw}

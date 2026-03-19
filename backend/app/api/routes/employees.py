@@ -30,6 +30,24 @@ async def get_employee(employee_id: int, db: AsyncSession = Depends(get_db)):
     return emp
 
 
+@router.patch("/{employee_id}")
+async def update_employee(
+    employee_id: int,
+    data: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(Employee).where(Employee.id == employee_id))
+    emp = result.scalar_one_or_none()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    for field in ("name", "email", "department", "current_role"):
+        if field in data and data[field]:
+            setattr(emp, field, data[field])
+    await db.commit()
+    await db.refresh(emp)
+    return {"id": emp.id, "name": emp.name, "email": emp.email, "department": emp.department, "current_role": emp.current_role}
+
+
 @router.post("/{employee_id}/resume")
 async def upload_resume(
     employee_id: int,
@@ -57,6 +75,12 @@ async def upload_resume(
     emp.box_file_id = box_file_id
 
     await db.commit()
+
+    # Fire background matching (non-blocking)
+    import asyncio
+    from app.agent.background_agent import on_resume_uploaded
+    asyncio.create_task(on_resume_uploaded(employee_id))
+
     return {"box_file_id": box_file_id, "message": "Resume uploaded and indexed"}
 
 

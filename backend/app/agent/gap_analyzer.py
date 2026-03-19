@@ -24,7 +24,7 @@ Return a JSON object with these keys:
 async def analyze_gap(resume_text: str, job_description: str) -> dict:
     message = client.messages.create(
         model=settings.bedrock_model_id,
-        max_tokens=1024,
+        max_tokens=4096,
         system=SYSTEM_PROMPT,
         messages=[
             {
@@ -33,7 +33,14 @@ async def analyze_gap(resume_text: str, job_description: str) -> dict:
             }
         ],
     )
+    raw = message.content[0].text.strip()
+    # Strip markdown code fences if present
+    if raw.startswith("```"):
+        raw = raw.split("```", 2)[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
+        raw = raw.strip()
     try:
-        return json.loads(message.content[0].text)
+        return json.loads(raw)
     except json.JSONDecodeError:
-        return {"raw": message.content[0].text}
+        return {"raw": raw}

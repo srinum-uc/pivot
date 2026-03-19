@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCareerPath } from "../../services/api";
 
-const EMPLOYEE_ID = 1;
-
 interface PathItem {
   title: string;
   department: string;
@@ -23,15 +21,15 @@ const pathConfig = {
   stretch: { label: "Stretch Goal", color: "border-gold", badge: "bg-yellow-100 text-yellow-800" },
 };
 
-export default function CareerPath() {
+export default function CareerPath({ employeeId }: { employeeId: number }) {
   const [paths, setPaths] = useState<CareerPathData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getCareerPath(EMPLOYEE_ID)
+    getCareerPath(employeeId)
       .then(setPaths)
       .finally(() => setLoading(false));
-  }, []);
+  }, [employeeId]);
 
   if (loading) return <p className="text-gray-500">Generating your career paths...</p>;
   if (!paths) return <p className="text-gray-500">Upload your resume to see career path suggestions.</p>;

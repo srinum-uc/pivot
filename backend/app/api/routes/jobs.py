@@ -11,11 +11,18 @@ router = APIRouter()
 
 @router.post("/", response_model=JobOut)
 async def create_job(job: JobCreate, db: AsyncSession = Depends(get_db)):
+    import asyncio
+    from app.agent.background_agent import on_job_posted
+
     embedding = await embed_text(job.description)
     db_job = Job(**job.model_dump(), description_embedding=embedding)
     db.add(db_job)
     await db.commit()
     await db.refresh(db_job)
+
+    # Fire matching + notifications in the background (non-blocking)
+    asyncio.create_task(on_job_posted(db_job.id))
+
     return db_job
 
 
